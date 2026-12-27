@@ -1,0 +1,52 @@
+name: Build TFC Android
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Extract TFC-Android.zip
+        run: |
+          zip=$(find . -maxdepth 2 -iname 'TFC-Android*.zip' | head -n1)
+          test -n "$zip" || { echo "::error::Upload TFC-Android.zip to the repository root"; exit 1; }
+          mkdir work && unzip -q "$zip" -d work
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Install NDK and CMake
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "ndk;28.2.13676358" "cmake;3.22.1" > /dev/null
+
+      - name: Patch TFC source
+        run: python3 work/TFC-Android/patch.py work/TFC-Android/tfc
+
+      - name: Build APK
+        working-directory: work/TFC-Android/android
+        run: |
+          chmod +x gradlew
+          ./gradlew :app:assembleDebug --no-daemon --stacktrace
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: TFC-Port-apk
+          path: work/TFC-Android/android/app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+
+      - name: Collect game files
+        run: |
+          mkdir -p data/tfc
+          cp -r work/TFC-Android/tfc/mod/. data/tfc/
+          rm data/tfc/liblist.gam data/tfc/halflife.fgd
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: TFC-Port-game-files
+          path: data
